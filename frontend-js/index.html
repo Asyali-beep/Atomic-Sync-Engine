@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Atomic-Sync | Edge Monitor</title>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --panel-bg: #1e293b;
+            --text-light: #f8fafc;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-orange: #f59e0b;
+            --accent-red: #ef4444;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background-color: var(--panel-bg);
+            padding: 1rem 2rem;
+            border-radius: 12px;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        .network-badge {
+            padding: 0.5rem 1rem;
+            border-radius: 999px;
+            font-weight: bold;
+            font-size: 0.875rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .online { background-color: rgba(16, 185, 129, 0.2); color: var(--accent-green); border: 1px solid var(--accent-green); }
+        .offline { background-color: rgba(239, 68, 68, 0.2); color: var(--accent-red); border: 1px solid var(--accent-red); }
+
+        .btn {
+            background-color: var(--accent-blue);
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        .btn:hover { opacity: 0.8; }
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        .panel h3 {
+            margin-top: 0;
+            border-bottom: 1px solid #334155;
+            padding-bottom: 0.75rem;
+            font-size: 1.1rem;
+        }
+
+        .log-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .log-item {
+            background-color: #334155;
+            margin-bottom: 0.5rem;
+            padding: 0.75rem;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        .log-item.queued { border-left: 4px solid var(--accent-orange); }
+        .log-item.synced { border-left: 4px solid var(--accent-green); }
+
+        .payload-data {
+            color: #94a3b8;
+            font-family: monospace;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <div>
+                <h1 style="margin: 0; font-size: 1.5rem;">Atomic-Sync Core</h1>
+                <span style="color: #94a3b8; font-size: 0.9rem;">Edge Computing Engine</span>
+            </div>
+            <div id="networkStatus" class="network-badge online">
+                <span class="dot">●</span> ONLINE
+            </div>
+        </div>
+
+        <div style="margin-bottom: 2rem;">
+            <button class="btn" id="addOrderBtn">+ Create Dummy Transaction</button>
+        </div>
+
+        <div class="dashboard">
+            <div class="panel">
+                <h3>Pending Queue (LocalDB)</h3>
+                <ul class="log-list" id="queueList"></ul>
+            </div>
+            
+            <div class="panel">
+                <h3>Synchronization Log</h3>
+                <ul class="log-list" id="syncList"></ul>
+            </div>
+        </div>
+    </div>
+
+    <script src="AtomicSync.js"></script>
+    <script>
+        const syncEngine = new AtomicSync({
+            apiUrl: 'http://localhost:3000/sync'
+        });
+
+        syncEngine.init();
+
+        const networkStatus = document.getElementById('networkStatus');
+        const queueList = document.getElementById('queueList');
+        const syncList = document.getElementById('syncList');
+        const addOrderBtn = document.getElementById('addOrderBtn');
+
+        let tableCounter = 1;
+
+        if (!navigator.onLine) {
+            networkStatus.className = 'network-badge offline';
+            networkStatus.innerHTML = '<span class="dot">●</span> OFFLINE (Queuing)';
+        }
+
+        window.addEventListener('atomic:network', (e) => {
+            if (e.detail.status === 'online') {
+                networkStatus.className = 'network-badge online';
+                networkStatus.innerHTML = '<span class="dot">●</span> ONLINE';
+            } else {
+                networkStatus.className = 'network-badge offline';
+                networkStatus.innerHTML = '<span class="dot">●</span> OFFLINE (Queuing)';
+            }
+        });
+
+        addOrderBtn.addEventListener('click', () => {
+            const mockData = { 
+                table: `T-${tableCounter++}`, 
+                items: Math.floor(Math.random() * 5) + 1, 
+                total_amount: (Math.random() * 100).toFixed(2) 
+            };
+            syncEngine.pushAction('NEW_ORDER', mockData);
+        });
+
+        window.addEventListener('atomic:queued', (e) => {
+            const data = e.detail;
+            const li = document.createElement('li');
+            li.className = 'log-item queued';
+            li.id = `queue-${data.id}`;
+            li.innerHTML = `
+                <span><strong>[ID: ${data.id}]</strong> ${data.action}</span>
+                <span class="payload-data">Table: ${data.payload.table} | Wait...</span>
+            `;
+            queueList.prepend(li);
+        });
+
+        window.addEventListener('atomic:synced', (e) => {
+            const data = e.detail;
+            
+            const queuedItem = document.getElementById(`queue-${data.id}`);
+            if (queuedItem) queuedItem.remove();
+
+            const li = document.createElement('li');
+            li.className = 'log-item synced';
+            li.innerHTML = `
+                <span><strong>[ID: ${data.id}]</strong> SYNCED</span>
+                <span class="payload-data">${data.payload.table} | $${data.payload.total_amount}</span>
+            `;
+            syncList.prepend(li);
+        });
+    </script>
+</body>
+</html>
